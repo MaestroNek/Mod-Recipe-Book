@@ -725,7 +725,7 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
             toggleBookmarkMode();
             return true;
         }        if (button == 0 && overItemBookmark(mouseX, mouseY)) {
-            NetworkManager.sendToServer(new BookmarkPayload(itemKey(detailGroup.result())));
+            NetworkManager.sendToServer(new BookmarkPayload(itemKey(bookmarkItem())));
             playClick();
             return true;
         }
@@ -769,7 +769,7 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
             if (button == 1) {
                 Optional<ItemStack> clicked = jei.itemUnderMouse(mouseX, mouseY);
                 if (clicked.isPresent()) {
-                    openItemRecipes(clicked.get());
+                    openItemRecipesOrUses(clicked.get());
                     playClick();
                     return true;
                 }
@@ -796,7 +796,7 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
             if (button == 1 && detail != null) {
                 Optional<ItemStack> clicked = RecipeLayouts.of(detail).itemUnderMouse(bookX, bookY, detail, mouseX, mouseY);
                 if (clicked.isPresent()) {
-                    openItemRecipes(clicked.get());
+                    openItemRecipesOrUses(clicked.get());
                     playClick();
                     return true;
                 }
@@ -807,6 +807,12 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
             ModRecipeButton hovered = page.hovered(mouseX, mouseY);
             if (button == 2 && hovered != null && hovered.group() != null) {
                 NetworkManager.sendToServer(new BookmarkPayload(itemKey(hovered.group().result())));
+                playClick();
+                return true;
+            }
+            if (button == 1 && hovered != null && hovered.group() != null && Screen.hasShiftDown()) {
+                openItemUses(hovered.group().result());
+                clearGhosts();
                 playClick();
                 return true;
             }
@@ -868,6 +874,30 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
         showEmptyDetail(anyOutputRecipeExists(focused)
                 ? "gui.modrecipebook.unknown_recipe"
                 : "gui.modrecipebook.no_recipe");
+    }
+
+    private void openItemRecipesOrUses(ItemStack stack) {
+        if (Screen.hasShiftDown()) {
+            openItemUses(stack);
+        } else {
+            openItemRecipes(stack);
+        }
+    }
+
+    private void openItemUses(ItemStack stack) {
+        ItemStack item = stack.copyWithCount(1);
+        JeiRecipeLookup.Uses uses = JeiRecipeLookup.lookupUses(item);
+        JeiDetailPanel panel = JeiDetailPanel.tryCreateUses(item, uses);
+        if (panel == null) {
+            showEmptyDetail(uses.anyHidden() ? "gui.modrecipebook.unknown_uses" : "gui.modrecipebook.no_uses");
+            return;
+        }
+        emptyDetail = null;
+        jeiDetail = panel;
+        detail = panel.recipe();
+        detailGroup = null;
+        detailIndex = 0;
+        refreshLayout();
     }
 
     private void openFluidRecipes(BookFluid fluid) {
@@ -1129,6 +1159,10 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
             return false;
         }
         if (jeiDetail instanceof JeiDetailPanel jei && jei.mouseScrolled(mouseX, mouseY, delta)) {
+            if (jei.recipe() != detail) {
+                detail = jei.recipe();
+                refreshLayout();
+            }
             return true;
         }
         boolean overTabs = mouseX >= bookX + panelWidth() - 8 && mouseX < bookX + panelWidth() + TAB_WIDTH
@@ -1412,12 +1446,19 @@ public class ModRecipeBookComponent implements PlaceRecipe<Ingredient> {
         graphics.blitSprite(sprite, itemBookmarkX(), itemBookmarkY(), ITEM_BOOKMARK_W, ITEM_BOOKMARK_H);
     }
 
+    private ItemStack bookmarkItem() {
+        if (detailGroup != null) {
+            return detailGroup.result();
+        }
+        return jeiDetail instanceof JeiDetailPanel jei && !jei.usesItem().isEmpty() ? jei.shownOutput() : ItemStack.EMPTY;
+    }
+
     private boolean itemDetailBookmark() {
-        return detailGroup != null;
+        return !bookmarkItem().isEmpty();
     }
 
     private boolean itemBookmarked() {
-        return RecipeBookmarks.contains(itemKey(detailGroup.result()));
+        return RecipeBookmarks.contains(itemKey(bookmarkItem()));
     }
 
     private boolean overItemBookmark(double mouseX, double mouseY) {

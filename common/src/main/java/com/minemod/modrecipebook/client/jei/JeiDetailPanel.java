@@ -56,6 +56,8 @@ public final class JeiDetailPanel implements DeviceDetailPanel {
     private int panelY;
     private int panelHeight;
     private int tabScroll;
+    private ItemStack usesItem = ItemStack.EMPTY;
+    private Component usesCount = Component.empty();
     private StateSwitchingButton backButton;
     private StateSwitchingButton nextButton;
     private StateSwitchingButton prevButton;
@@ -123,6 +125,25 @@ public final class JeiDetailPanel implements DeviceDetailPanel {
         }
         return new JeiDetailPanel(null, pages, 0, 0, pages.getFirst().recipes().getFirst());
     }
+
+    public static JeiDetailPanel tryCreateUses(ItemStack item, JeiRecipeLookup.Uses uses) {
+        if (uses.pages().isEmpty()) {
+            return null;
+        }
+        JeiDetailPanel panel = new JeiDetailPanel(null, uses.pages(), 0, 0, uses.pages().getFirst().recipes().getFirst());
+        panel.usesItem = item;
+        panel.usesCount = Component.translatable("gui.modrecipebook.uses_discovered", uses.known(), uses.total());
+        return panel;
+    }
+
+    public ItemStack usesItem() {
+        return usesItem;
+    }
+
+    public ItemStack shownOutput() {
+        return JeiRecipeLookup.output(binding.drawable());
+    }
+
 
     @Override
     public void initButtons(int panelX, int panelY, int panelHeight) {
@@ -211,10 +232,14 @@ public final class JeiDetailPanel implements DeviceDetailPanel {
             variantsScroll = Math.max(0, Math.min(variantRowsTotal() - variantRows(), variantsScroll - (int) Math.signum(delta)));
             return true;
         }
-        if (mouseY < tabY() || mouseY >= panelY + 4 || mouseX < panelX || mouseX >= panelX + width()) {
+        if (mouseX < panelX || mouseX >= panelX + width() || mouseY < tabY() || mouseY >= panelY + panelHeight) {
             return false;
         }
-        return scrollTabs(-(int) Math.signum(delta));
+        if (mouseY < panelY + 4) {
+            return scrollTabs(-(int) Math.signum(delta));
+        }
+        selectRecipe(recipeIndex - (int) Math.signum(delta));
+        return true;
     }
 
     private boolean scrollTabs(int delta) {
@@ -296,10 +321,15 @@ public final class JeiDetailPanel implements DeviceDetailPanel {
         int h = panelHeight;
         graphics.blit(ModRecipeBookComponent.DETAIL_TEXTURE, panelX, panelY, 0, 0, w, h, w, h);
 
-        IRecipeCategory<?> category = binding.category();
-        Component title = category.getTitle();
-        int titleWidth = Minecraft.getInstance().font.width(title);
-        graphics.drawString(Minecraft.getInstance().font, title, panelX + (w - titleWidth) / 2, panelY + 8, 0x404040, false);
+        Font font = Minecraft.getInstance().font;
+        if (usesItem.isEmpty()) {
+            Component title = binding.category().getTitle();
+            graphics.drawString(font, title, panelX + (w - font.width(title)) / 2, panelY + 8, 0x404040, false);
+        } else {
+            int iconX = panelX + (w - font.width(usesCount) - 18) / 2;
+            graphics.renderItem(usesItem, iconX, panelY + 4);
+            graphics.drawString(font, usesCount, iconX + 18, panelY + 8, 0x404040, false);
+        }
 
         int max = maxVisibleTabs();
         int shown = Math.min(max, pages.size() - tabScroll);
@@ -449,11 +479,13 @@ public final class JeiDetailPanel implements DeviceDetailPanel {
         return list;
     }
 
-    // With "require all ingredients": only items the player has obtained, or raw ones with no recipe at all.
+    // With "require all ingredients": items the player has obtained or can craft, or raw ones with no recipe at all.
     private static boolean listed(ItemStack stack) {
-        return !UnlockOptions.requireAllIngredients
-                || ClientUnlockedRecipes.isItemKnown(stack.getItem())
-                || ModRecipeIndex.byResult(stack.getItem()).isEmpty();
+        if (!UnlockOptions.requireAllIngredients || ClientUnlockedRecipes.isItemKnown(stack.getItem())) {
+            return true;
+        }
+        List<RecipeHolder<?>> sources = ModRecipeIndex.byResult(stack.getItem());
+        return sources.isEmpty() || sources.stream().anyMatch(holder -> ClientUnlockedRecipes.isUnlocked(holder.id()));
     }
 
     private int variantCols() {

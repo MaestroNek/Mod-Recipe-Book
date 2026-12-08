@@ -17,6 +17,8 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.vanilla.IJeiBrewingRecipe;
+import com.minemod.modrecipebook.recipe.BrewingMixRecipe;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -29,10 +31,12 @@ import net.minecraft.world.level.material.Fluids;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 public final class JeiRecipeLookup {
     private static final Map<ResourceLocation, JeiRecipeBinding> CACHE = new HashMap<>();
@@ -56,6 +60,7 @@ public final class JeiRecipeLookup {
         }
         Map<RecipeType<?>, IRecipeCategory<?>> categories = new LinkedHashMap<>();
         Map<RecipeType<?>, List<JeiRecipeBinding>> grouped = new LinkedHashMap<>();
+        IRecipeManager recipeManager = ModJeiPlugin.runtime().getRecipeManager();
         for (RecipeHolder<?> holder : holders) {
             for (JeiRecipeBinding binding : resolveAll(holder)) {
                 if (!categoryAllowed(holder, binding.category())) {
@@ -63,7 +68,14 @@ public final class JeiRecipeLookup {
                 }
                 RecipeType<?> type = binding.category().getRecipeType();
                 categories.putIfAbsent(type, binding.category());
-                grouped.computeIfAbsent(type, key -> new ArrayList<>()).add(binding);
+                List<JeiRecipeBinding> list = grouped.computeIfAbsent(type, key -> new ArrayList<>());
+                if (!holder.value().isSpecial()) {
+                    list.add(binding);
+                    continue;
+                }
+                for (IRecipeLayoutDrawable<?> drawable : variants(recipeManager, binding.category(), binding.recipe(), List.of())) {
+                    list.add(new JeiRecipeBinding(binding.category(), binding.recipe(), drawable));
+                }
             }
         }
         List<CategoryPage> pages = new ArrayList<>();
@@ -82,6 +94,78 @@ public final class JeiRecipeLookup {
         return lookup(VanillaTypes.ITEM_STACK, result, RecipeIngredientRole.OUTPUT, null);
     }
 
+    public record Uses(List<CategoryPage> pages, int known, int total, boolean anyHidden) {}
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static Uses lookupUses(ItemStack stack) {
+        if (!ModJeiPlugin.isAvailable() || stack == null || stack.isEmpty()) {
+            return new Uses(List.of(), 0, 0, false);
+        }
+        IRecipeManager recipeManager = ModJeiPlugin.runtime().getRecipeManager();
+        IFocusFactory focusFactory = ModJeiPlugin.runtime().getJeiHelpers().getFocusFactory();
+        List<IFocus<?>> focuses = List.of(focusFactory.createFocus(RecipeIngredientRole.INPUT, VanillaTypes.ITEM_STACK, stack));
+        List<CategoryPage> pages = new ArrayList<>();
+        // The same recipe can sit in several categories (Create reuses crafting recipes), so count each once.
+        Set<Object> known = new HashSet<>();
+        Set<Object> total = new HashSet<>();
+        boolean anyHidden = false;
+        for (IRecipeCategory category : recipeManager.createRecipeCategoryLookup().limitFocus(focuses).get().toList()) {
+            // JEI's own categories (tags, information) list facts about the item, not crafts.
+            if (category.getRecipeType().getUid().getNamespace().equals("jei")
+                    || category.getRecipeType().getRecipeClass().getName().startsWith("mezz.jei.library.plugins.jei.")) {
+                continue;
+            }
+            // ponytail: a station that is also an ingredient in its own category loses those uses; check INPUT slots per recipe if that matters.
+            List<Item> stations = stations(category);
+            if (stations.contains(stack.getItem())) {
+                continue;
+            }
+            boolean requireMethod = RecipeCategoryConfig.requireCraftingMethod();
+            boolean methodKnown = !requireMethod || stations.isEmpty() || stations.stream().anyMatch(JeiRecipeLookup::stationKnown);
+            List<JeiRecipeBinding> bindings = new ArrayList<>();
+            for (Object recipe : recipeManager.createRecipeLookup(category.getRecipeType()).limitFocus(focuses).get().toList()) {
+                // Same rule as categoryAllowed: a stationless category only ever shows its own recipe type.
+                if (requireMethod && stations.isEmpty() && recipe instanceof RecipeHolder<?> holder && !preferredCategory(holder, category)) {
+                    continue;
+                }
+                // JEI-made entries (anvil repair, firework examples) can't be discovered, so they count only while shown.
+                ResourceLocation id = recipeId(category, recipe);
+                boolean tracked = id != null && ModRecipeIndex.byId(id)
+                        .filter(indexed -> !(recipe instanceof RecipeHolder<?> holder) || holder.value() == indexed.value())
+                        .isPresent();
+                Object key = tracked ? id : recipe;
+                // JEI's focus match is loose (e.g. the plain rocket for a firework star), so check the input slots ourselves.
+                List<IRecipeLayoutDrawable<?>> shown = new ArrayList<>();
+                // JEI-made samples (firework stars) are already concrete variants; only expand the real recipe.
+                List<IRecipeLayoutDrawable<?>> drawables = tracked
+                        ? variants(recipeManager, category, recipe, focuses)
+                        : createDrawable(recipeManager, category, recipe, focusFactory.createFocusGroup(focuses))
+                                .<List<IRecipeLayoutDrawable<?>>>map(List::of).orElse(List.of());
+                for (IRecipeLayoutDrawable<?> drawable : drawables) {
+                    if (hasInput(drawable, stack)) {
+                        shown.add(drawable);
+                    }
+                }
+                boolean visible = methodKnown && unlocked(category, recipe);
+                anyHidden |= !visible && !shown.isEmpty();
+                for (int i = 0; i < shown.size(); i++) {
+                    Object entry = shown.size() == 1 ? key : List.of(key, i);
+                    if (tracked) {
+                        total.add(entry);
+                    }
+                    if (visible) {
+                        bindings.add(new JeiRecipeBinding(category, recipe, shown.get(i)));
+                        known.add(entry);
+                        total.add(entry);
+                    }
+                }
+            }
+            if (!bindings.isEmpty()) {
+                pages.add(new CategoryPage(category, List.copyOf(bindings)));
+            }
+        }
+        return new Uses(inUnlockOrder(pages), known.size(), total.size(), anyHidden);
+    }
     public static List<CategoryPage> lookupFluidOutput(BookFluid fluid) {
         List<CategoryPage> pages = fluidSources(fluid);
         if (!RecipeCategoryConfig.requireCraftingMethod()) {
@@ -212,6 +296,53 @@ public final class JeiRecipeLookup {
         return pages;
     }
 
+    private static final int MAX_VARIANTS = 64;
+
+    // Special recipes (fireworks etc.) draw a different craft for each focused output; JEI lists those outputs as stacks.
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<IRecipeLayoutDrawable<?>> variants(IRecipeManager recipeManager, IRecipeCategory category,
+                                                           Object recipe, List<IFocus<?>> focuses) {
+        IFocusFactory focusFactory = ModJeiPlugin.runtime().getJeiHelpers().getFocusFactory();
+        Optional<? extends IRecipeLayoutDrawable<?>> base =
+                createDrawable(recipeManager, category, recipe, focusFactory.createFocusGroup(focuses));
+        if (base.isEmpty()) {
+            return List.of();
+        }
+        ItemStack out = output(base.get());
+        if (!(recipe instanceof RecipeHolder<?> holder) || !holder.value().isSpecial() || out.isEmpty()) {
+            return List.of(base.get());
+        }
+        List<IRecipeLayoutDrawable<?>> found = new ArrayList<>();
+        for (ItemStack variant : ModJeiPlugin.runtime().getIngredientManager().getAllIngredients(VanillaTypes.ITEM_STACK)) {
+            // ponytail: capped so an item with hundreds of JEI subtypes can't flood the panel.
+            if (found.size() >= MAX_VARIANTS) {
+                break;
+            }
+            if (!variant.is(out.getItem())) {
+                continue;
+            }
+            List<IFocus<?>> withOutput = new ArrayList<>(focuses);
+            withOutput.add(focusFactory.createFocus(RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, variant));
+            createDrawable(recipeManager, category, recipe, focusFactory.createFocusGroup(withOutput))
+                    .filter(drawable -> ItemStack.isSameItemSameComponents(output(drawable), variant))
+                    .ifPresent(found::add);
+        }
+        return found.isEmpty() ? List.of(base.get()) : found;
+    }
+
+    public static ItemStack output(IRecipeLayoutDrawable<?> drawable) {
+        return drawable.getRecipeSlotsView().getSlotViews(RecipeIngredientRole.OUTPUT).stream()
+                .flatMap(slot -> slot.getDisplayedItemStack().or(() -> slot.getItemStacks().findFirst()).stream())
+                .filter(stack -> !stack.isEmpty())
+                .findFirst()
+                .orElse(ItemStack.EMPTY);
+    }
+
+    private static boolean hasInput(IRecipeLayoutDrawable<?> drawable, ItemStack stack) {
+        return drawable.getRecipeSlotsView().getSlotViews(RecipeIngredientRole.INPUT).stream()
+                .anyMatch(slot -> slot.getItemStacks().anyMatch(shown -> shown.is(stack.getItem())));
+    }
+
     private static boolean hasFluid(IRecipeLayoutDrawable<?> drawable, Fluid fluid) {
         for (IRecipeSlotView slot : drawable.getRecipeSlotsView().getSlotViews()) {
             if (slot.getDisplayedIngredient(JeiFluids.type()).map(shown -> JeiFluids.same(shown, fluid)).orElse(false)) {
@@ -225,8 +356,37 @@ public final class JeiRecipeLookup {
     }
 
     private static boolean unlocked(IRecipeCategory<?> category, Object recipe) {
-        ResourceLocation id = recipe instanceof RecipeHolder<?> holder ? holder.id() : registryName(category, recipe);
+        ResourceLocation id = recipeId(category, recipe);
         return id == null || ModRecipeIndex.byId(id).isEmpty() || ClientUnlockedRecipes.isUnlocked(id);
+    }
+
+    private static ResourceLocation recipeId(IRecipeCategory<?> category, Object recipe) {
+        if (recipe instanceof RecipeHolder<?> holder) {
+            return holder.id();
+        }
+        if (recipe instanceof IJeiBrewingRecipe brewing) {
+            ResourceLocation id = brewingId(brewing);
+            if (id != null) {
+                return id;
+            }
+        }
+        return registryName(category, recipe);
+    }
+
+    // The book indexes brewing as its own BrewingMixRecipe, while JEI draws a separate copy of each mix.
+    private static ResourceLocation brewingId(IJeiBrewingRecipe brewing) {
+        ItemStack output = brewing.getPotionOutput();
+        for (ItemStack reagent : brewing.getIngredients()) {
+            for (RecipeHolder<?> holder : ModRecipeIndex.byIngredient(reagent.getItem())) {
+                if (holder.value() instanceof BrewingMixRecipe mix
+                        && ItemStack.isSameItemSameComponents(mix.getResultItem(null), output)
+                        && mix.reagent().test(reagent)
+                        && brewing.getPotionInputs().stream().anyMatch(in -> ItemStack.isSameItemSameComponents(mix.input(), in))) {
+                    return holder.id();
+                }
+            }
+        }
+        return null;
     }
 
     private static List<JeiRecipeBinding> resolveAll(RecipeHolder<?> holder) {

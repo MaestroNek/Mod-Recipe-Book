@@ -22,6 +22,7 @@ Recipe layouts come from [JEI](https://github.com/mezz/JustEnoughItems).
 
 - **Replaces the vanilla book.** Works in the inventory, crafting table, and furnaces, and adds a recipe book to the brewing stand.
 - **Any recipe type.** Shows recipes from any mod, not just crafting and smelting, each in its own detailed layout.
+- **See what an item is for.** Browse the known recipes that use an item and see how many of them you have unlocked.
 - **Potions and fluids.** Potion recipes are included. Fluid recipes appear in recipe layouts.
 - **Bookmarks.** Keep the items you need close at hand.
 
@@ -29,6 +30,7 @@ Recipe layouts come from [JEI](https://github.com/mezz/JustEnoughItems).
 
 - **Left click** a recipe to place it in the grid, **Shift + left click** to place as many as possible.
 - **Right click** an item to see a detailed layout with all of its recipes.
+- **Shift + right click** an item to see the recipes it is used in.
 - **Middle click** an item to add it to bookmarks.
 
 ## Download

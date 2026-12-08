@@ -95,9 +95,9 @@ public final class ModRecipeUnlocker {
         return true;
     }
 
-    public static void debug(ServerPlayer player, byte action) {
+    public static void debug(ServerPlayer player, byte action, List<ResourceLocation> stations) {
         switch (action) {
-            case DebugUnlockPayload.DISCOVER -> discoverAll(player);
+            case DebugUnlockPayload.DISCOVER -> discoverAll(player, stations);
             case DebugUnlockPayload.RESET -> resetAll(player);
             case DebugUnlockPayload.RETHINK -> rethinkAll(player);
             default -> {
@@ -105,7 +105,7 @@ public final class ModRecipeUnlocker {
         }
     }
 
-    private static void discoverAll(ServerPlayer player) {
+    private static void discoverAll(ServerPlayer player, List<ResourceLocation> stations) {
         Set<ResourceLocation> unlocked = new LinkedHashSet<>();
         for (RecipeHolder<?> holder : ModRecipeIndex.indexed()) {
             unlocked.add(holder.id());
@@ -115,6 +115,12 @@ public final class ModRecipeUnlocker {
         for (Item station : ModRecipeIndex.stationItems()) {
             known.add(BuiltInRegistries.ITEM.getKey(station));
         }
+        for (ResourceLocation station : stations) {
+            if (BuiltInRegistries.ITEM.containsKey(station)) {
+                known.add(station);
+            }
+        }
+        Platform.setKnownItems(player, known);
         NetworkManager.sendToPlayer(player, new UnlockRecipesPayload(
                 List.copyOf(unlocked), List.copyOf(known), true));
         player.sendSystemMessage(Component.translatable("chat.modrecipebook.debug.discover", player.getName()));

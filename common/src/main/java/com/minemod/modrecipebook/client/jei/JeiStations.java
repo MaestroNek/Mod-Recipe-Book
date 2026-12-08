@@ -6,6 +6,7 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -52,6 +53,20 @@ public final class JeiStations {
         ModRecipeIndex.setRecipeStations(byRecipe);
         ModRecipeIndex.markStationsReady();
         recheckHost();
+    }
+
+    public static List<ResourceLocation> allCatalysts() {
+        if (!ModJeiPlugin.isAvailable()) {
+            return List.of();
+        }
+        IRecipeManager recipes = ModJeiPlugin.runtime().getRecipeManager();
+        LinkedHashSet<ResourceLocation> ids = new LinkedHashSet<>();
+        for (IRecipeCategory<?> category : recipes.createRecipeCategoryLookup().get().toList()) {
+            recipes.createRecipeCatalystLookup(category.getRecipeType()).getItemStack()
+                    .filter(stack -> stack != null && !stack.isEmpty())
+                    .forEach(stack -> ids.add(BuiltInRegistries.ITEM.getKey(stack.getItem())));
+        }
+        return List.copyOf(ids);
     }
 
     private static void recheckHost() {

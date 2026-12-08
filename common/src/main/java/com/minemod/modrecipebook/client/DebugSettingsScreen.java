@@ -1,5 +1,6 @@
 package com.minemod.modrecipebook.client;
 
+import com.minemod.modrecipebook.client.jei.JeiStations;
 import com.minemod.modrecipebook.net.DebugUnlockPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -9,6 +10,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import dev.architectury.networking.NetworkManager;
+
+import java.util.List;
 
 public class DebugSettingsScreen extends Screen {
     private final Screen parent;
@@ -53,7 +56,8 @@ public class DebugSettingsScreen extends Screen {
                             .withStyle(ChatFormatting.YELLOW));
         }
         Button button = Button.builder(Component.translatable(key), b ->
-                        NetworkManager.sendToServer(new DebugUnlockPayload(action)))
+                        NetworkManager.sendToServer(new DebugUnlockPayload(action,
+                                action == DebugUnlockPayload.DISCOVER ? JeiStations.allCatalysts() : List.of())))
                 .bounds(x, y, 200, 20)
                 .tooltip(Tooltip.create(text))
                 .build();
