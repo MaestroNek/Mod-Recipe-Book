@@ -28,7 +28,8 @@ Recipe layouts come from [JEI](https://github.com/mezz/JustEnoughItems).
 
 ### Quick to use
 
-- **Left click** a recipe to place it in the grid, **Shift + left click** to place as many as possible.
+- **Left click** a recipe to place it in the grid
+- **Shift + left click** to place as many as possible.
 - **Right click** an item to see a detailed layout with all of its recipes.
 - **Shift + right click** an item to see the recipes it is used in.
 - **Middle click** an item to add it to bookmarks.
