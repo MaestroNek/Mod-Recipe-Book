@@ -185,13 +185,17 @@ public final class IngredientExtractor {
     }
 
     private static boolean ingredientKnown(Ingredient ingredient, Set<Item> known) {
-        for (Item item : known) {
-            if (ingredient.test(new ItemStack(item))) {
+        ItemStack[] stacks = ingredient.getItems();
+        for (ItemStack stack : stacks) {
+            if (!stack.isEmpty() && known.contains(stack.getItem())) {
                 return true;
             }
         }
-        for (ItemStack stack : ingredient.getItems()) {
-            if (!stack.isEmpty() && known.contains(stack.getItem())) {
+        if (stacks.length > 0) {
+            return false;
+        }
+        for (Item item : known) {
+            if (ingredient.test(new ItemStack(item))) {
                 return true;
             }
         }

@@ -236,7 +236,7 @@ public final class ModRecipeUnlocker {
         boolean requireAll = UnlockOptions.requireAllIngredients;
         boolean requireMethod = UnlockOptions.requireCraftingMethod;
         RegistryAccess access = player.registryAccess();
-        Iterable<ResourceLocation> keys = List.copyOf(knownIds);
+        Iterable<ResourceLocation> keys = force ? List.copyOf(knownIds) : newlyKeys;
         for (ResourceLocation key : keys) {
             if (BuiltInRegistries.ITEM.containsKey(key)) {
                 Item item = BuiltInRegistries.ITEM.get(key);
